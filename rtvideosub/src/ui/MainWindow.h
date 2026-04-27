@@ -1,11 +1,17 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QSystemTrayIcon>
 #include "pipeline/ISubtitlePipeline.h"
 
+class QAction;
+class QCheckBox;
 class QLabel;
+class QLineEdit;
+class QMenu;
 class QPushButton;
 class QComboBox;
+class QCloseEvent;
 
 namespace rtvs {
 
@@ -24,13 +30,24 @@ private slots:
     void onSendDemoSubtitle();
     void onStartPipeline();
     void onStopPipeline();
+    void onBrowseAsrModel();
+    void onBrowseTranslateModel();
+    void onTrayActivated(QSystemTrayIcon::ActivationReason reason);
 
 public:
     // ISubtitleSink 实现
     void updateSubtitle(const rtvs::pipeline::SubtitleEvent& event) override;
 
+protected:
+    void closeEvent(QCloseEvent *event) override;
+
 private:
+    void createTrayIcon();
+    void loadSettings();
+    void saveSettings() const;
     void updateStatus(const QString& status);
+    void setControlsRunning(bool running);
+    QString chooseDirectory(const QString& currentPath, const QString& title);
 
     rtvs::pipeline::ISubtitlePipeline* m_pipeline = nullptr;
     SubtitleOverlay *m_overlay = nullptr;
@@ -39,10 +56,18 @@ private:
     QComboBox    *m_sourceLangCombo   = nullptr;
     QComboBox    *m_targetLangCombo   = nullptr;
     QComboBox    *m_backendCombo      = nullptr;
+    QLineEdit    *m_asrModelEdit      = nullptr;
+    QLineEdit    *m_translateModelEdit = nullptr;
+    QCheckBox    *m_translationCheck  = nullptr;
     QPushButton  *m_toggleOverlayBtn  = nullptr;
     QPushButton  *m_demoSubtitleBtn   = nullptr;
     QPushButton  *m_startBtn          = nullptr;
     QPushButton  *m_stopBtn           = nullptr;
+    QSystemTrayIcon *m_trayIcon       = nullptr;
+    QMenu        *m_trayMenu          = nullptr;
+    QAction      *m_showAction        = nullptr;
+    QAction      *m_toggleOverlayAction = nullptr;
+    QAction      *m_quitAction        = nullptr;
 };
 
 } // namespace rtvs

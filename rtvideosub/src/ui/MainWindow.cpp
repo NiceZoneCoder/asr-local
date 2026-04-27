@@ -1,12 +1,23 @@
 #include "MainWindow.h"
 #include "SubtitleOverlay.h"
 
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QCloseEvent>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
+#include <QSettings>
 #include <QStatusBar>
+#include <QStyle>
+#include <QSystemTrayIcon>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QCoreApplication>
@@ -47,7 +58,7 @@ QString resolveModelDir(const QString& modelName) {
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     setWindowTitle(tr("rtVideoSub 控制台"));
-    resize(520, 420);
+    resize(680, 520);
 
     auto *central = new QWidget(this);
     auto *rootLayout = new QVBoxLayout(central);
@@ -83,6 +94,30 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     form->addRow(tr("源语言"),   m_sourceLangCombo);
     form->addRow(tr("目标语言"), m_targetLangCombo);
     form->addRow(tr("推理后端"), m_backendCombo);
+
+    m_translationCheck = new QCheckBox(tr("启用翻译"), settingsBox);
+    m_translationCheck->setChecked(true);
+    form->addRow(QString(), m_translationCheck);
+
+    m_asrModelEdit = new QLineEdit(settingsBox);
+    m_asrModelEdit->setText(resolveModelDir(QStringLiteral("streaming-zipformer-zh-en")));
+    auto *asrModelRow = new QWidget(settingsBox);
+    auto *asrModelLayout = new QHBoxLayout(asrModelRow);
+    asrModelLayout->setContentsMargins(0, 0, 0, 0);
+    auto *asrBrowseBtn = new QPushButton(tr("浏览..."), asrModelRow);
+    asrModelLayout->addWidget(m_asrModelEdit);
+    asrModelLayout->addWidget(asrBrowseBtn);
+    form->addRow(tr("ASR 模型"), asrModelRow);
+
+    m_translateModelEdit = new QLineEdit(settingsBox);
+    m_translateModelEdit->setText(resolveModelDir(QStringLiteral("nllb-200-distilled-600M")));
+    auto *translateModelRow = new QWidget(settingsBox);
+    auto *translateModelLayout = new QHBoxLayout(translateModelRow);
+    translateModelLayout->setContentsMargins(0, 0, 0, 0);
+    auto *translateBrowseBtn = new QPushButton(tr("浏览..."), translateModelRow);
+    translateModelLayout->addWidget(m_translateModelEdit);
+    translateModelLayout->addWidget(translateBrowseBtn);
+    form->addRow(tr("翻译模型"), translateModelRow);
 
     // ---- 操作按钮 ----
     auto *buttonsBox = new QGroupBox(tr("控制"), central);
@@ -121,6 +156,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(m_demoSubtitleBtn,  &QPushButton::clicked, this, &MainWindow::onSendDemoSubtitle);
     connect(m_startBtn, &QPushButton::clicked, this, &MainWindow::onStartPipeline);
     connect(m_stopBtn, &QPushButton::clicked, this, &MainWindow::onStopPipeline);
+    connect(asrBrowseBtn, &QPushButton::clicked, this, &MainWindow::onBrowseAsrModel);
+    connect(translateBrowseBtn, &QPushButton::clicked, this, &MainWindow::onBrowseTranslateModel);
+    connect(m_translationCheck, &QCheckBox::toggled, m_translateModelEdit, &QLineEdit::setEnabled);
+    connect(m_translationCheck, &QCheckBox::toggled, translateBrowseBtn, &QPushButton::setEnabled);
+
+    createTrayIcon();
+    loadSettings();
 }
 
 void MainWindow::bindOverlay(SubtitleOverlay *overlay) {
@@ -152,15 +194,17 @@ void MainWindow::onStartPipeline() {
         return;
     }
 
+    saveSettings();
+
     pipeline::PipelineConfig config;
     config.asrProvider = m_backendCombo->currentData().toString().toStdString();
     config.asrNumThreads = 2;
-    config.enableTranslation = true;
+    config.enableTranslation = m_translationCheck->isChecked();
     config.translateDirection = (m_targetLangCombo->currentIndex() == 0) ? "en" : "zh";
     config.uiUpdateRateHz = 5;
 
-    const QString asrModelDir = resolveModelDir(QStringLiteral("streaming-zipformer-zh-en"));
-    const QString translateModelDir = resolveModelDir(QStringLiteral("nllb-200-distilled-600M"));
+    const QString asrModelDir = QDir::cleanPath(m_asrModelEdit->text().trimmed());
+    const QString translateModelDir = QDir::cleanPath(m_translateModelEdit->text().trimmed());
 
     if (!QFileInfo::exists(asrModelDir)) {
         updateStatus(tr("初始化失败：ASR 模型目录不存在：") + asrModelDir);
@@ -168,10 +212,11 @@ void MainWindow::onStartPipeline() {
     }
 
     config.asrModelDir = asrModelDir.toStdString();
-    if (QFileInfo::exists(translateModelDir)) {
+    if (config.enableTranslation && QFileInfo::exists(translateModelDir)) {
         config.translateModelDir = translateModelDir.toStdString();
-    } else {
+    } else if (config.enableTranslation) {
         config.enableTranslation = false;
+        updateStatus(tr("翻译模型目录不存在，已仅启动原文字幕：") + translateModelDir);
     }
 
     if (!m_pipeline->initialize(config)) {
@@ -184,11 +229,7 @@ void MainWindow::onStartPipeline() {
         return;
     }
 
-    m_startBtn->setEnabled(false);
-    m_stopBtn->setEnabled(true);
-    m_sourceLangCombo->setEnabled(false);
-    m_targetLangCombo->setEnabled(false);
-    m_backendCombo->setEnabled(false);
+    setControlsRunning(true);
 
     updateStatus(tr("运行中..."));
     statusBar()->showMessage(tr("正在采集系统音频"));
@@ -199,14 +240,98 @@ void MainWindow::onStopPipeline() {
         m_pipeline->stop();
     }
 
-    m_startBtn->setEnabled(true);
-    m_stopBtn->setEnabled(false);
-    m_sourceLangCombo->setEnabled(true);
-    m_targetLangCombo->setEnabled(true);
-    m_backendCombo->setEnabled(true);
+    setControlsRunning(false);
 
     updateStatus(tr("已停止"));
     statusBar()->showMessage(tr("就绪"));
+}
+
+void MainWindow::onBrowseAsrModel() {
+    const QString dir = chooseDirectory(m_asrModelEdit->text(), tr("选择 ASR 模型目录"));
+    if (!dir.isEmpty()) {
+        m_asrModelEdit->setText(QDir::cleanPath(dir));
+    }
+}
+
+void MainWindow::onBrowseTranslateModel() {
+    const QString dir = chooseDirectory(m_translateModelEdit->text(), tr("选择翻译模型目录"));
+    if (!dir.isEmpty()) {
+        m_translateModelEdit->setText(QDir::cleanPath(dir));
+    }
+}
+
+void MainWindow::onTrayActivated(QSystemTrayIcon::ActivationReason reason) {
+    if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+        showNormal();
+        raise();
+        activateWindow();
+    }
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+    saveSettings();
+    if (m_trayIcon && m_trayIcon->isVisible()) {
+        hide();
+        event->ignore();
+        statusBar()->showMessage(tr("已最小化到系统托盘"));
+        return;
+    }
+    QMainWindow::closeEvent(event);
+}
+
+void MainWindow::createTrayIcon() {
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+        return;
+    }
+
+    m_trayIcon = new QSystemTrayIcon(this);
+    m_trayIcon->setIcon(style()->standardIcon(QStyle::SP_ComputerIcon));
+    m_trayIcon->setToolTip(tr("rtVideoSub"));
+
+    m_trayMenu = new QMenu(this);
+    m_showAction = m_trayMenu->addAction(tr("显示控制台"), this, [this]() {
+        showNormal();
+        raise();
+        activateWindow();
+    });
+    m_toggleOverlayAction = m_trayMenu->addAction(tr("显示 / 隐藏字幕"), this, &MainWindow::onToggleOverlay);
+    m_trayMenu->addSeparator();
+    m_quitAction = m_trayMenu->addAction(tr("退出"), this, [this]() {
+        if (m_pipeline) {
+            m_pipeline->stop();
+        }
+        saveSettings();
+        qApp->quit();
+    });
+
+    m_trayIcon->setContextMenu(m_trayMenu);
+    connect(m_trayIcon, &QSystemTrayIcon::activated, this, &MainWindow::onTrayActivated);
+    m_trayIcon->show();
+}
+
+void MainWindow::loadSettings() {
+    QSettings settings;
+    m_sourceLangCombo->setCurrentIndex(settings.value(QStringLiteral("ui/sourceLang"), 0).toInt());
+    m_targetLangCombo->setCurrentIndex(settings.value(QStringLiteral("ui/targetLang"), 1).toInt());
+    const QString backend = settings.value(QStringLiteral("asr/provider"), QStringLiteral("cpu")).toString();
+    const int backendIndex = m_backendCombo->findData(backend);
+    if (backendIndex >= 0) {
+        m_backendCombo->setCurrentIndex(backendIndex);
+    }
+    m_translationCheck->setChecked(settings.value(QStringLiteral("translate/enabled"), true).toBool());
+    m_asrModelEdit->setText(settings.value(QStringLiteral("asr/modelDir"), m_asrModelEdit->text()).toString());
+    m_translateModelEdit->setText(settings.value(QStringLiteral("translate/modelDir"), m_translateModelEdit->text()).toString());
+    m_translateModelEdit->setEnabled(m_translationCheck->isChecked());
+}
+
+void MainWindow::saveSettings() const {
+    QSettings settings;
+    settings.setValue(QStringLiteral("ui/sourceLang"), m_sourceLangCombo->currentIndex());
+    settings.setValue(QStringLiteral("ui/targetLang"), m_targetLangCombo->currentIndex());
+    settings.setValue(QStringLiteral("asr/provider"), m_backendCombo->currentData().toString());
+    settings.setValue(QStringLiteral("asr/modelDir"), m_asrModelEdit->text());
+    settings.setValue(QStringLiteral("translate/enabled"), m_translationCheck->isChecked());
+    settings.setValue(QStringLiteral("translate/modelDir"), m_translateModelEdit->text());
 }
 
 void MainWindow::updateStatus(const QString& status) {
@@ -218,6 +343,25 @@ void MainWindow::updateStatus(const QString& status) {
     } else {
         m_statusLabel->setStyleSheet("color: gray;");
     }
+}
+
+void MainWindow::setControlsRunning(bool running) {
+    m_startBtn->setEnabled(!running);
+    m_stopBtn->setEnabled(running);
+    m_sourceLangCombo->setEnabled(!running);
+    m_targetLangCombo->setEnabled(!running);
+    m_backendCombo->setEnabled(!running);
+    m_asrModelEdit->setEnabled(!running);
+    m_translateModelEdit->setEnabled(!running && m_translationCheck->isChecked());
+    m_translationCheck->setEnabled(!running);
+}
+
+QString MainWindow::chooseDirectory(const QString& currentPath, const QString& title) {
+    QString startDir = currentPath.trimmed();
+    if (startDir.isEmpty() || !QFileInfo::exists(startDir)) {
+        startDir = QDir::currentPath();
+    }
+    return QFileDialog::getExistingDirectory(this, title, startDir);
 }
 
 void MainWindow::updateSubtitle(const pipeline::SubtitleEvent& event) {
