@@ -33,11 +33,19 @@ rtvideosub/models/streaming-zipformer-zh-en/
 
 ```bash
 # 从项目根目录
-cd /e/QtProject/rtVideoSub
+cd <repo>
 ./build/rtvideosub/Release/rtvs_asr_demo.exe rtvideosub/models/streaming-zipformer-zh-en 30
 ```
 
 期望：播放任意中英文音频时，stderr 持续打印 `[partial]` 与 `[FINAL]` 文本。
+
+GUI 程序默认按以下顺序查找模型目录：
+
+1. `RTVIDEOSUB_MODEL_DIR` 环境变量
+2. 可执行文件同级的 `models/`
+3. 当前工作目录下的 `rtvideosub/models/`
+
+开发时通常把模型放在 `rtvideosub/models/` 即可；打包后可把模型放在 exe 同级 `models/`，或用 `RTVIDEOSUB_MODEL_DIR` 指向共享模型目录。
 
 ## 其他可选模型
 

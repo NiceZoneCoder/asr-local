@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QDateTime>
 #include <QMetaObject>
+#include <QtGlobal>
 #include <queue>
 #include <mutex>
 #include <condition_variable>
@@ -24,18 +25,16 @@ namespace rtvs::pipeline {
 
 namespace {
 
-std::filesystem::path projectRootFromSourceFile() {
-    auto path = std::filesystem::path(__FILE__);
-    if (path.is_relative()) {
-        path = std::filesystem::current_path() / path;
+std::filesystem::path runtimeRootPath() {
+    const QString configuredRuntimeDir = qEnvironmentVariable("RTVIDEOSUB_RUNTIME_DIR");
+    if (!configuredRuntimeDir.isEmpty()) {
+        return std::filesystem::path(configuredRuntimeDir.toStdString());
     }
-
-    // __FILE__ points at rtvideosub/src/pipeline/SignalSlotPipeline.cpp.
-    return path.parent_path().parent_path().parent_path().parent_path();
+    return std::filesystem::current_path() / "var";
 }
 
 std::filesystem::path runtimeLogPath() {
-    auto dir = projectRootFromSourceFile() / "var" / "logs";
+    auto dir = runtimeRootPath() / "logs";
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     return dir / "debug_crash_log.txt";

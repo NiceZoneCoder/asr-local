@@ -12,6 +12,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QtGlobal>
 #include <QStringList>
 #include "pipeline/SignalSlotPipeline.h"
 
@@ -20,7 +21,13 @@ namespace rtvs {
 namespace {
 
 QString resolveModelDir(const QString& modelName) {
-    const QStringList bases = {
+    QStringList bases;
+    const QString configuredModelDir = qEnvironmentVariable("RTVIDEOSUB_MODEL_DIR");
+    if (!configuredModelDir.isEmpty()) {
+        bases << configuredModelDir;
+    }
+
+    bases << QStringList{
         QCoreApplication::applicationDirPath() + "/models",
         QDir::currentPath() + "/rtvideosub/models",
         QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../../../rtvideosub/models")
