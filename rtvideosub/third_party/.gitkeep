@@ -1,0 +1,1 @@
+# 第三方库（CTranslate2、OpenVINO、spdlog 等）。通过 CMake FetchContent 或预编译包引入。

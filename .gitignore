@@ -1,0 +1,66 @@
+# ---- build ----
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+Makefile
+compile_commands.json
+
+# ---- IDE ----
+.claude/
+.vs/
+.vscode/
+.idea/
+*.user
+*.user.*
+*.autosave
+CMakeSettings.json
+CMakePresets.user.json
+CMakeUserPresets.json
+
+# ---- MSVC / Windows ----
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+*.exe
+*.a
+*.manifest
+Debug/
+Release/
+x64/
+x86/
+
+# ---- Qt ----
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+*.qm
+
+# ---- 模型与第三方二进制（不入版本库） ----
+github/
+rtvideosub/models/**
+!rtvideosub/models/.gitkeep
+!rtvideosub/models/README.md
+rtvideosub/third_party/**
+!rtvideosub/third_party/.gitkeep
+
+# ---- 本地机密 ----
+.env
+.env.*
+secrets.json
+
+# ---- 日志 & 临时 ----
+debug_crash_log.txt
+*.log
+*.tmp
+*.swp
+*.wav
