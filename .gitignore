@@ -64,3 +64,9 @@ debug_crash_log.txt
 *.tmp
 *.swp
 *.wav
+
+# ---- 本地运行产物集中目录 ----
+var/logs/*
+!var/logs/.gitkeep
+var/captures/*
+!var/captures/.gitkeep

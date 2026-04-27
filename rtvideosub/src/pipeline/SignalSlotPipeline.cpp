@@ -17,12 +17,34 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 
 namespace rtvs::pipeline {
 
+namespace {
+
+std::filesystem::path projectRootFromSourceFile() {
+    auto path = std::filesystem::path(__FILE__);
+    if (path.is_relative()) {
+        path = std::filesystem::current_path() / path;
+    }
+
+    // __FILE__ points at rtvideosub/src/pipeline/SignalSlotPipeline.cpp.
+    return path.parent_path().parent_path().parent_path().parent_path();
+}
+
+std::filesystem::path runtimeLogPath() {
+    auto dir = projectRootFromSourceFile() / "var" / "logs";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return dir / "debug_crash_log.txt";
+}
+
+} // namespace
+
 static void log_debug(const std::string& msg) {
-    std::ofstream ofs("E:\\QtProject\\rtVideoSub\\debug_crash_log.txt", std::ios::app);
+    std::ofstream ofs(runtimeLogPath(), std::ios::app);
     if (ofs) {
         ofs << "[DEBUG] " << msg << std::endl;
     }
