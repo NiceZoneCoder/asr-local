@@ -22,6 +22,7 @@ class MainWindow : public QMainWindow, public rtvs::pipeline::ISubtitleSink {
     Q_OBJECT
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
 
     void bindOverlay(SubtitleOverlay *overlay);
     void bindPipeline(rtvs::pipeline::ISubtitlePipeline* pipeline);
@@ -43,13 +44,17 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event) override;
+    bool nativeEvent(const QByteArray &eventType, void *message, long *result) override;
 
 private:
     void createTrayIcon();
+    void registerGlobalHotkeys();
+    void unregisterGlobalHotkeys();
     void loadSettings();
     void saveSettings() const;
     void updateStatus(const QString& status);
     void setControlsRunning(bool running);
+    void togglePipelineRunning();
     QString chooseDirectory(const QString& currentPath, const QString& title);
 
     rtvs::pipeline::ISubtitlePipeline* m_pipeline = nullptr;
@@ -76,6 +81,7 @@ private:
     int           m_finalCount        = 0;
     QString       m_lastObservedText;
     bool          m_lastObservedFinal = false;
+    bool          m_hotkeysRegistered = false;
 };
 
 } // namespace rtvs

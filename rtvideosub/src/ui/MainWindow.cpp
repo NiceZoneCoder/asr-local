@@ -27,9 +27,21 @@
 #include <QStringList>
 #include "pipeline/SignalSlotPipeline.h"
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace rtvs {
 
 namespace {
+
+#ifdef Q_OS_WIN
+constexpr int kHotkeyToggleOverlay = 1001;
+constexpr int kHotkeyTogglePipeline = 1002;
+#endif
 
 QString pipelineStateText(pipeline::PipelineState state) {
     switch (state) {
@@ -179,7 +191,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(m_translationCheck, &QCheckBox::toggled, translateBrowseBtn, &QPushButton::setEnabled);
 
     createTrayIcon();
+    registerGlobalHotkeys();
     loadSettings();
+}
+
+MainWindow::~MainWindow() {
+    unregisterGlobalHotkeys();
 }
 
 void MainWindow::bindOverlay(SubtitleOverlay *overlay) {
@@ -342,6 +359,31 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     QMainWindow::closeEvent(event);
 }
 
+bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, long *result) {
+    Q_UNUSED(result);
+#ifdef Q_OS_WIN
+    if (eventType == "windows_generic_MSG" || eventType == "windows_dispatcher_MSG") {
+        auto *msg = static_cast<MSG *>(message);
+        if (msg && msg->message == WM_HOTKEY) {
+            switch (static_cast<int>(msg->wParam)) {
+            case kHotkeyToggleOverlay:
+                onToggleOverlay();
+                return true;
+            case kHotkeyTogglePipeline:
+                togglePipelineRunning();
+                return true;
+            default:
+                break;
+            }
+        }
+    }
+#else
+    Q_UNUSED(eventType);
+    Q_UNUSED(message);
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
+}
+
 void MainWindow::createTrayIcon() {
     if (!QSystemTrayIcon::isSystemTrayAvailable()) {
         return;
@@ -370,6 +412,34 @@ void MainWindow::createTrayIcon() {
     m_trayIcon->setContextMenu(m_trayMenu);
     connect(m_trayIcon, &QSystemTrayIcon::activated, this, &MainWindow::onTrayActivated);
     m_trayIcon->show();
+}
+
+void MainWindow::registerGlobalHotkeys() {
+#ifdef Q_OS_WIN
+    HWND hwnd = reinterpret_cast<HWND>(winId());
+    const bool overlayOk = RegisterHotKey(hwnd, kHotkeyToggleOverlay, MOD_CONTROL | MOD_ALT, 'S') != 0;
+    const bool pipelineOk = RegisterHotKey(hwnd, kHotkeyTogglePipeline, MOD_CONTROL | MOD_ALT, 'P') != 0;
+    m_hotkeysRegistered = overlayOk || pipelineOk;
+    if (overlayOk && pipelineOk) {
+        statusBar()->showMessage(tr("热键：Ctrl+Alt+S 显隐字幕，Ctrl+Alt+P 开始/停止"));
+    } else if (m_hotkeysRegistered) {
+        statusBar()->showMessage(tr("部分全局热键注册失败，可能已被其他程序占用"));
+    } else {
+        statusBar()->showMessage(tr("全局热键注册失败，可能已被其他程序占用"));
+    }
+#endif
+}
+
+void MainWindow::unregisterGlobalHotkeys() {
+#ifdef Q_OS_WIN
+    if (!m_hotkeysRegistered) {
+        return;
+    }
+    HWND hwnd = reinterpret_cast<HWND>(winId());
+    UnregisterHotKey(hwnd, kHotkeyToggleOverlay);
+    UnregisterHotKey(hwnd, kHotkeyTogglePipeline);
+    m_hotkeysRegistered = false;
+#endif
 }
 
 void MainWindow::loadSettings() {
@@ -417,6 +487,14 @@ void MainWindow::setControlsRunning(bool running) {
     m_asrModelEdit->setEnabled(!running);
     m_translateModelEdit->setEnabled(!running && m_translationCheck->isChecked());
     m_translationCheck->setEnabled(!running);
+}
+
+void MainWindow::togglePipelineRunning() {
+    if (m_pipeline && m_pipeline->state() == pipeline::PipelineState::Running) {
+        onStopPipeline();
+    } else {
+        onStartPipeline();
+    }
 }
 
 QString MainWindow::chooseDirectory(const QString& currentPath, const QString& title) {
