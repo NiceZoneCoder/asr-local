@@ -5,6 +5,7 @@
 #include <atomic>
 #include <QThread>
 #include <QObject>
+#include <QString>
 
 namespace rtvs::audio {
 class AudioSource;
@@ -96,6 +97,13 @@ public:
 
     // 配置访问
     virtual const PipelineConfig& config() const = 0;
+
+signals:
+    void stateChanged(rtvs::pipeline::PipelineState state);
+    void errorOccurred(const QString& message);
+    void subtitleReady(const QString& original, const QString& translated, bool isFinal);
 };
 
 } // namespace rtvs::pipeline
+
+Q_DECLARE_METATYPE(rtvs::pipeline::PipelineState)

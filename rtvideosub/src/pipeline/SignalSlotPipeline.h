@@ -46,6 +46,9 @@ private:
     void stopCapture();
     void processAudio();
     void joinTranslationThreads();
+    void setState(PipelineState state);
+    void setLastError(const std::string& error);
+    void publishSubtitle(const SubtitleEvent& event);
 
     PipelineConfig m_config;
     PipelineState  m_state = PipelineState::Stopped;

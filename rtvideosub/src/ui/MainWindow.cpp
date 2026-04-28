@@ -31,6 +31,20 @@ namespace rtvs {
 
 namespace {
 
+QString pipelineStateText(pipeline::PipelineState state) {
+    switch (state) {
+    case pipeline::PipelineState::Stopped:
+        return QObject::tr("已停止");
+    case pipeline::PipelineState::Initializing:
+        return QObject::tr("正在初始化...");
+    case pipeline::PipelineState::Running:
+        return QObject::tr("运行中...");
+    case pipeline::PipelineState::Error:
+        return QObject::tr("错误");
+    }
+    return QObject::tr("未知状态");
+}
+
 QString resolveModelDir(const QString& modelName) {
     QStringList bases;
     const QString configuredModelDir = qEnvironmentVariable("RTVIDEOSUB_MODEL_DIR");
@@ -141,7 +155,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     auto *debugLabel = new QLabel(tr("M4 — 管线已接入，正在完善实时运行稳定性"), central);
     debugLabel->setWordWrap(true);
+    m_runtimeLabel = new QLabel(tr("识别统计：partial 0 / final 0"), central);
+    m_runtimeLabel->setWordWrap(true);
     debugLayout->addWidget(debugLabel);
+    debugLayout->addWidget(m_runtimeLabel);
 
     rootLayout->addWidget(statusBox);
     rootLayout->addWidget(settingsBox);
@@ -172,6 +189,30 @@ void MainWindow::bindOverlay(SubtitleOverlay *overlay) {
 void MainWindow::bindPipeline(pipeline::ISubtitlePipeline *pipeline) {
     m_pipeline = pipeline;
     m_pipeline->setSubtitleSink(this);
+    connect(m_pipeline, &pipeline::ISubtitlePipeline::stateChanged,
+            this, &MainWindow::onPipelineStateChanged);
+    connect(m_pipeline, &pipeline::ISubtitlePipeline::errorOccurred,
+            this, &MainWindow::onPipelineError);
+    connect(m_pipeline, &pipeline::ISubtitlePipeline::subtitleReady,
+            this, [this](const QString& original, const QString&, bool isFinal) {
+        if (original.isEmpty()) {
+            return;
+        }
+        if (original == m_lastObservedText && isFinal == m_lastObservedFinal) {
+            return;
+        }
+        m_lastObservedText = original;
+        m_lastObservedFinal = isFinal;
+        if (isFinal) {
+            ++m_finalCount;
+        } else {
+            ++m_partialCount;
+        }
+        if (m_runtimeLabel) {
+            m_runtimeLabel->setText(
+                tr("识别统计：partial %1 / final %2").arg(m_partialCount).arg(m_finalCount));
+        }
+    });
     updateStatus(tr("管线已连接，准备初始化"));
 }
 
@@ -192,6 +233,14 @@ void MainWindow::onStartPipeline() {
     if (!m_pipeline) {
         updateStatus(tr("管线未初始化"));
         return;
+    }
+
+    m_partialCount = 0;
+    m_finalCount = 0;
+    m_lastObservedText.clear();
+    m_lastObservedFinal = false;
+    if (m_runtimeLabel) {
+        m_runtimeLabel->setText(tr("识别统计：partial 0 / final 0"));
     }
 
     saveSettings();
@@ -266,6 +315,20 @@ void MainWindow::onTrayActivated(QSystemTrayIcon::ActivationReason reason) {
         raise();
         activateWindow();
     }
+}
+
+void MainWindow::onPipelineStateChanged(pipeline::PipelineState state) {
+    updateStatus(pipelineStateText(state));
+    if (state == pipeline::PipelineState::Stopped || state == pipeline::PipelineState::Error) {
+        setControlsRunning(false);
+    } else if (state == pipeline::PipelineState::Running) {
+        setControlsRunning(true);
+    }
+}
+
+void MainWindow::onPipelineError(const QString& message) {
+    updateStatus(tr("错误：") + message);
+    statusBar()->showMessage(message);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {

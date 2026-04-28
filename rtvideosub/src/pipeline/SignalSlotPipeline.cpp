@@ -67,11 +67,12 @@ SignalSlotPipeline::~SignalSlotPipeline() {
 bool SignalSlotPipeline::initialize(const PipelineConfig& cfg) {
     log_debug("Entering initialize()");
     qRegisterMetaType<asr::AsrResult>("asr::AsrResult");
+    qRegisterMetaType<PipelineState>("rtvs::pipeline::PipelineState");
     std::lock_guard<std::mutex> lk(m_audioMutex);
 
     if (m_state == PipelineState::Running) {
         log_debug("Initialize failed: Pipeline is already running");
-        m_lastError = "管线正在运行，无法初始化";
+        setLastError("管线正在运行，无法初始化");
         return false;
     }
 
@@ -84,7 +85,7 @@ bool SignalSlotPipeline::initialize(const PipelineConfig& cfg) {
     }
 
     m_config = cfg;
-    m_state = PipelineState::Initializing;
+    setState(PipelineState::Initializing);
 
     log_debug("Creating UI timer...");
     m_uiTimer = new QTimer(this);
@@ -97,23 +98,23 @@ bool SignalSlotPipeline::initialize(const PipelineConfig& cfg) {
     log_debug("Calling initializeAsr()...");
     if (!initializeAsr()) {
         log_debug("initializeAsr() failed");
-        m_lastError = "ASR 初始化失败：" + (m_asrEngine ? m_asrEngine->lastError() : "引擎未创建");
-        m_state = PipelineState::Error;
+        setLastError("ASR 初始化失败：" + (m_asrEngine ? m_asrEngine->lastError() : "引擎未创建"));
+        setState(PipelineState::Error);
         return false;
     }
 
     if (m_config.enableTranslation && m_config.translateModelDir.empty()) {
         log_debug("Translation enabled but model dir empty, disabling translation");
         m_config.enableTranslation = false;
-        m_lastError = "启用翻译但模型目录/API Key 为空，已自动禁用翻译";
+        setLastError("启用翻译但模型目录/API Key 为空，已自动禁用翻译");
     }
 
     if (m_config.enableTranslation) {
         log_debug("Calling initializeTranslator()...");
         if (!initializeTranslator()) {
             log_debug("initializeTranslator() failed");
-            m_lastError = "翻译引擎初始化失败：" + (m_translator ? m_translator->lastError() : "引擎未创建");
-            m_state = PipelineState::Error;
+            setLastError("翻译引擎初始化失败：" + (m_translator ? m_translator->lastError() : "引擎未创建"));
+            setState(PipelineState::Error);
             return false;
         }
     } else {
@@ -121,7 +122,7 @@ bool SignalSlotPipeline::initialize(const PipelineConfig& cfg) {
     }
 
     log_debug("initialize() completed successfully");
-    m_state = PipelineState::Stopped;
+    setState(PipelineState::Stopped);
     return true;
 }
 
@@ -150,7 +151,7 @@ bool SignalSlotPipeline::initializeAsr() {
         }, Qt::QueuedConnection);
     })) {
         log_debug("m_asrEngine->start() failed");
-        m_lastError = m_asrEngine->lastError();
+        setLastError(m_asrEngine->lastError());
         return false;
     }
 
@@ -187,11 +188,11 @@ bool SignalSlotPipeline::start() {
     log_debug("Entering start()");
     if (m_state != PipelineState::Stopped) {
         log_debug("start() failed: Pipeline state is not Stopped");
-        m_lastError = "管线未处于停止状态";
+        setLastError("管线未处于停止状态");
         return false;
     }
     if (!m_uiTimer || !m_asrEngine) {
-        m_lastError = "管线尚未初始化";
+        setLastError("管线尚未初始化");
         return false;
     }
 
@@ -204,7 +205,7 @@ bool SignalSlotPipeline::start() {
     log_debug("Starting UI timer...");
     m_uiTimer->start(); // 启动 UI 更新定时器
     m_running = true;
-    m_state = PipelineState::Running;
+    setState(PipelineState::Running);
     m_currentTime = 0.0;
 
     log_debug("Starting audio processing thread...");
@@ -250,7 +251,7 @@ void SignalSlotPipeline::stop() {
         std::swap(m_audioQueue, empty);
     }
 
-    m_state = PipelineState::Stopped;
+    setState(PipelineState::Stopped);
 }
 
 void SignalSlotPipeline::startCapture() {
@@ -259,16 +260,16 @@ void SignalSlotPipeline::startCapture() {
 
     if (!m_audioSource->initialize()) {
         log_debug("ERROR: WasapiLoopbackSource initialize failed");
-        m_lastError = "音频采集初始化失败";
-        m_state = PipelineState::Error;
+        setLastError("音频采集初始化失败");
+        setState(PipelineState::Error);
         return;
     }
 
     auto format = m_audioSource->nativeFormat();
     if (format.sampleRate <= 0 || format.channels <= 0) {
         log_debug("ERROR: Invalid audio format received from source: Rate=" + std::to_string(format.sampleRate) + ", Ch=" + std::to_string(format.channels));
-        m_lastError = "音频采集启动失败：无法获取有效的设备格式";
-        m_state = PipelineState::Error;
+        setLastError("音频采集启动失败：无法获取有效的设备格式");
+        setState(PipelineState::Error);
         return;
     }
 
@@ -286,8 +287,8 @@ void SignalSlotPipeline::startCapture() {
     log_debug("Calling m_audioSource->start()...");
     if (!m_audioSource->start(callback)) {
         log_debug("m_audioSource->start() failed");
-        m_lastError = "音频采集启动失败：" + m_audioSource->lastError();
-        m_state = PipelineState::Error;
+        setLastError("音频采集启动失败：" + m_audioSource->lastError());
+        setState(PipelineState::Error);
         return;
     }
     log_debug("startCapture() completed successfully");
@@ -342,7 +343,7 @@ void SignalSlotPipeline::onAsrResult(const asr::AsrResult& result) {
     }
 
     if (!m_config.enableTranslation || !m_translator) {
-        m_subtitleSink->updateSubtitle({result.text, "", true, m_currentTime.load()});
+        publishSubtitle({result.text, "", true, m_currentTime.load()});
         return;
     }
 
@@ -399,7 +400,7 @@ void SignalSlotPipeline::onUiUpdate() {
     }
 
     if (hasEvent && m_subtitleSink) {
-        m_subtitleSink->updateSubtitle(event);
+        publishSubtitle(event);
     }
 
     double current = m_currentTime.load();
@@ -466,9 +467,7 @@ void SignalSlotPipeline::processAudio() {
 }
 
 void SignalSlotPipeline::updateSubtitle(const SubtitleEvent& event) {
-    if (m_subtitleSink) {
-        m_subtitleSink->updateSubtitle(event);
-    }
+    publishSubtitle(event);
 }
 
 void SignalSlotPipeline::joinTranslationThreads() {
@@ -482,6 +481,31 @@ void SignalSlotPipeline::joinTranslationThreads() {
             thread.join();
         }
     }
+}
+
+void SignalSlotPipeline::setState(PipelineState state) {
+    if (m_state == state) {
+        return;
+    }
+    m_state = state;
+    emit stateChanged(state);
+}
+
+void SignalSlotPipeline::setLastError(const std::string& error) {
+    m_lastError = error;
+    if (!error.empty()) {
+        emit errorOccurred(QString::fromStdString(error));
+    }
+}
+
+void SignalSlotPipeline::publishSubtitle(const SubtitleEvent& event) {
+    if (m_subtitleSink) {
+        m_subtitleSink->updateSubtitle(event);
+    }
+    emit subtitleReady(
+        QString::fromUtf8(event.original.c_str()),
+        QString::fromUtf8(event.translated.c_str()),
+        event.isFinal);
 }
 
 } // namespace rtvs::pipeline

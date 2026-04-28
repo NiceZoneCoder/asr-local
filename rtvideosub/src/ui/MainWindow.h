@@ -2,6 +2,7 @@
 
 #include <QMainWindow>
 #include <QSystemTrayIcon>
+#include <QString>
 #include "pipeline/ISubtitlePipeline.h"
 
 class QAction;
@@ -33,6 +34,8 @@ private slots:
     void onBrowseAsrModel();
     void onBrowseTranslateModel();
     void onTrayActivated(QSystemTrayIcon::ActivationReason reason);
+    void onPipelineStateChanged(rtvs::pipeline::PipelineState state);
+    void onPipelineError(const QString& message);
 
 public:
     // ISubtitleSink 实现
@@ -53,6 +56,7 @@ private:
     SubtitleOverlay *m_overlay = nullptr;
 
     QLabel       *m_statusLabel       = nullptr;
+    QLabel       *m_runtimeLabel      = nullptr;
     QComboBox    *m_sourceLangCombo   = nullptr;
     QComboBox    *m_targetLangCombo   = nullptr;
     QComboBox    *m_backendCombo      = nullptr;
@@ -68,6 +72,10 @@ private:
     QAction      *m_showAction        = nullptr;
     QAction      *m_toggleOverlayAction = nullptr;
     QAction      *m_quitAction        = nullptr;
+    int           m_partialCount      = 0;
+    int           m_finalCount        = 0;
+    QString       m_lastObservedText;
+    bool          m_lastObservedFinal = false;
 };
 
 } // namespace rtvs
