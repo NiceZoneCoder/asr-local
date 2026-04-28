@@ -201,6 +201,8 @@ MainWindow::~MainWindow() {
 
 void MainWindow::bindOverlay(SubtitleOverlay *overlay) {
     m_overlay = overlay;
+    m_overlayVisibleByUser = !m_overlay || m_overlay->isVisible();
+    syncOverlayVisibilityUi();
 }
 
 void MainWindow::bindPipeline(pipeline::ISubtitlePipeline *pipeline) {
@@ -234,8 +236,7 @@ void MainWindow::bindPipeline(pipeline::ISubtitlePipeline *pipeline) {
 }
 
 void MainWindow::onToggleOverlay() {
-    if (!m_overlay) return;
-    m_overlay->setVisible(!m_overlay->isVisible());
+    setOverlayVisibleByUser(!m_overlayVisibleByUser);
 }
 
 void MainWindow::onSendDemoSubtitle() {
@@ -243,7 +244,7 @@ void MainWindow::onSendDemoSubtitle() {
     m_overlay->setSubtitle(
         QStringLiteral("The quick brown fox jumps over the lazy dog."),
         QStringLiteral("敏捷的棕色狐狸跳过了懒狗。"));
-    m_overlay->show();
+    setOverlayVisibleByUser(true);
 }
 
 void MainWindow::onStartPipeline() {
@@ -497,6 +498,29 @@ void MainWindow::togglePipelineRunning() {
     }
 }
 
+void MainWindow::setOverlayVisibleByUser(bool visible) {
+    m_overlayVisibleByUser = visible;
+    if (m_overlay) {
+        m_overlay->setVisible(m_overlayVisibleByUser);
+    }
+    syncOverlayVisibilityUi();
+    statusBar()->showMessage(m_overlayVisibleByUser
+        ? tr("字幕悬浮窗已显示")
+        : tr("字幕悬浮窗已隐藏"));
+}
+
+void MainWindow::syncOverlayVisibilityUi() {
+    const QString text = m_overlayVisibleByUser
+        ? tr("隐藏字幕悬浮窗")
+        : tr("显示字幕悬浮窗");
+    if (m_toggleOverlayBtn) {
+        m_toggleOverlayBtn->setText(text);
+    }
+    if (m_toggleOverlayAction) {
+        m_toggleOverlayAction->setText(text);
+    }
+}
+
 QString MainWindow::chooseDirectory(const QString& currentPath, const QString& title) {
     QString startDir = currentPath.trimmed();
     if (startDir.isEmpty() || !QFileInfo::exists(startDir)) {
@@ -514,7 +538,7 @@ void MainWindow::updateSubtitle(const pipeline::SubtitleEvent& event) {
     // 必须在主线程中更新 UI
     QMetaObject::invokeMethod(this, [this, original, translated]() {
         m_overlay->setSubtitle(original, translated);
-        m_overlay->show();
+        m_overlay->setVisible(m_overlayVisibleByUser);
     }, Qt::QueuedConnection);
 }
 

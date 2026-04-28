@@ -55,6 +55,8 @@ private:
     void updateStatus(const QString& status);
     void setControlsRunning(bool running);
     void togglePipelineRunning();
+    void setOverlayVisibleByUser(bool visible);
+    void syncOverlayVisibilityUi();
     QString chooseDirectory(const QString& currentPath, const QString& title);
 
     rtvs::pipeline::ISubtitlePipeline* m_pipeline = nullptr;
@@ -82,6 +84,7 @@ private:
     QString       m_lastObservedText;
     bool          m_lastObservedFinal = false;
     bool          m_hotkeysRegistered = false;
+    bool          m_overlayVisibleByUser = true;
 };
 
 } // namespace rtvs
